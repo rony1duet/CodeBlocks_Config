@@ -1,0 +1,182 @@
+/*
+ * User startup script for Code::Blocks
+ * Adds "Format and Save" (collapse extra spaces + AStyle + Save) bound to Ctrl-S.
+ */
+
+Log(_("Running startup script"));
+
+Include(_T("plugin_find_broken_files.script"));
+
+// Keep standard menu entry to edit this script
+GetScriptingManager().RegisterScriptMenu(_("&Settings") + _T("/-") + _("Edit startup script"), _T("edit_startup_script.script"), false);
+
+function CollapseExtraSpaces(text)
+{
+    if (text.Find(_T("  ")) == -1)
+        return text;
+
+    local n = text.len();
+    local out = wxString();
+    local atLineStart = true;
+    local prevWasSpace = false;
+    local inStr = false;
+    local inChar = false;
+    local inLineComment = false;
+    local inBlockComment = false;
+    local escaped = false;
+
+    for (local i = 0; i < n; ++i)
+    {
+        local ch = text.GetChar(i);
+        local nextCh = (i + 1 < n) ? text.GetChar(i + 1) : 0;
+
+        if (ch == '\n' || ch == '\r')
+        {
+            out.AddChar(ch);
+            atLineStart = true;
+            prevWasSpace = false;
+            if (ch == '\n')
+            {
+                inLineComment = false;
+                inStr = false;
+                inChar = false;
+                escaped = false;
+            }
+            continue;
+        }
+
+        if (inLineComment)
+        {
+            out.AddChar(ch);
+            continue;
+        }
+
+        if (inBlockComment)
+        {
+            out.AddChar(ch);
+            if (ch == '*' && nextCh == '/')
+            {
+                out.AddChar(nextCh);
+                ++i;
+                inBlockComment = false;
+            }
+            prevWasSpace = false;
+            continue;
+        }
+
+        if (inStr)
+        {
+            out.AddChar(ch);
+            if (escaped)
+                escaped = false;
+            else if (ch == '\\')
+                escaped = true;
+            else if (ch == '"')
+                inStr = false;
+            prevWasSpace = false;
+            continue;
+        }
+
+        if (inChar)
+        {
+            out.AddChar(ch);
+            if (escaped)
+                escaped = false;
+            else if (ch == '\\')
+                escaped = true;
+            else if (ch == '\'')
+                inChar = false;
+            prevWasSpace = false;
+            continue;
+        }
+
+        if (atLineStart)
+        {
+            out.AddChar(ch);
+            if (ch != ' ' && ch != '\t')
+                atLineStart = false;
+            prevWasSpace = false;
+            continue;
+        }
+
+        if (ch == '/' && nextCh == '/')
+        {
+            out.AddChar(ch);
+            out.AddChar(nextCh);
+            ++i;
+            inLineComment = true;
+            prevWasSpace = false;
+            continue;
+        }
+
+        if (ch == '/' && nextCh == '*')
+        {
+            out.AddChar(ch);
+            out.AddChar(nextCh);
+            ++i;
+            inBlockComment = true;
+            prevWasSpace = false;
+            continue;
+        }
+
+        if (ch == '"')
+        {
+            out.AddChar(ch);
+            inStr = true;
+            escaped = false;
+            prevWasSpace = false;
+            continue;
+        }
+
+        if (ch == '\'')
+        {
+            out.AddChar(ch);
+            inChar = true;
+            escaped = false;
+            prevWasSpace = false;
+            continue;
+        }
+
+        if (ch == ' ')
+        {
+            if (!prevWasSpace)
+            {
+                out.AddChar(ch);
+                prevWasSpace = true;
+            }
+            continue;
+        }
+
+        out.AddChar(ch);
+        prevWasSpace = false;
+    }
+    return out;
+}
+
+function FormatAndSave()
+{
+    local edMgr = GetEditorManager();
+    local ed = edMgr.GetBuiltinActiveEditor();
+    if (IsNull(ed))
+        return;
+
+    local fname = ed.GetFilename();
+    local ext = fname.AfterLast(_T(".")).Lower();
+    if (ext == _T("cpp") || ext == _T("c") || ext == _T("cc") || ext == _T("cxx") ||
+        ext == _T("h") || ext == _T("hpp") || ext == _T("hh") || ext == _T("hxx"))
+    {
+        local orig = ed.GetText();
+        local cleaned = CollapseExtraSpaces(orig);
+        if (cleaned.Compare(orig) != 0)
+        {
+            local curLine = wxString_ToLong(ReplaceMacros(_T("$(ACTIVE_EDITOR_LINE)")));
+            ed.SetText(cleaned);
+            if (curLine > 0)
+                ed.GotoLine(curLine - 1, false);
+        }
+        ExecuteToolPlugin(_T("AStylePlugin"));
+    }
+    edMgr.SaveActive();
+}
+
+GetScriptingManager().RegisterScriptMenu(_("&File") + _T("/Format and Save\tCtrl-S"), _T("FormatAndSave"), true);
